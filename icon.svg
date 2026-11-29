@@ -1,0 +1,17 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Prompt Strengthen">
+  <defs>
+    <linearGradient id="ps-bubble" x1="6" y1="9" x2="24" y2="27" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5AA8FF" />
+      <stop offset="1" stop-color="#3B45D6" />
+    </linearGradient>
+    <linearGradient id="ps-spark" x1="26" y1="5" x2="31" y2="13" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7DF0C0" />
+      <stop offset="1" stop-color="#12A594" />
+    </linearGradient>
+  </defs>
+  <path d="M8.6 9h13.2c1.99 0 3.6 1.61 3.6 3.6v8.4c0 1.99-1.61 3.6-3.6 3.6H14.2l-4.6 3.3v-3.42C7.79 24.16 6.6 22.63 6.6 20.84V12.6C6.6 10.61 8.21 9 10.2 9h-1.6Z" fill="url(#ps-bubble)" />
+  <rect x="10" y="12.6" width="11.2" height="2.1" rx="1.05" fill="#FFFFFF" fill-opacity="0.95" />
+  <rect x="10" y="16.6" width="8.2" height="2.1" rx="1.05" fill="#FFFFFF" fill-opacity="0.8" />
+  <rect x="10" y="20.6" width="5.2" height="2.1" rx="1.05" fill="#FFFFFF" fill-opacity="0.62" />
+  <path d="M27.9 5.4c.42 2.76 1.74 4.08 4.5 4.5-2.76.42-4.08 1.74-4.5 4.5-.42-2.76-1.74-4.08-4.5-4.5 2.76-.42 4.08-1.74 4.5-4.5Z" fill="url(#ps-spark)" />
+</svg>

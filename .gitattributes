@@ -1,0 +1,8 @@
+# 仓库内统一使用 LF；Windows 检出也不转换，避免 diff 噪声。
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary

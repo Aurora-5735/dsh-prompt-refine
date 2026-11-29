@@ -1,0 +1,67 @@
+{
+  "name": "dsh-prompt-strengthen",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Prompt Strengthen: rewrite the composer draft into a clearer, structured prompt with one click, and undo it just as fast.",
+  "license": "MIT",
+  "author": "Aurora-5735",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "prompt",
+    "prompt-engineering",
+    "composer"
+  ],
+  "homepage": "https://github.com/Aurora-5735/dsh-prompt-strengthen#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aurora-5735/dsh-prompt-strengthen.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Aurora-5735/dsh-prompt-strengthen/issues"
+  },
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale",
+    "docs",
+    "test",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node test/smoke-client.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/schemastery": ">=3.18.5 <4",
+    "@deepseek-ai/dsh-llm": "^0.2.2-rc.2"
+  },
+  "engines": {
+    "dsh": ">=0.2.0-rc.1 <0.3.0-0"
+  }
+}

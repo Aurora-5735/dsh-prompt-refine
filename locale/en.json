@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "title": "Prompt Strengthen",
+    "description": "Adds a ✨ button (Strengthen prompt) at the left of the composer tool row. Pressing it rewrites the unsent draft in the composer with the model the current Session has selected, making it clearer and better structured, then replaces the draft in place and shows an Undo line above the composer card. The rewrite keeps the original intent and stays within 1.5× the original length; going over still applies the rewrite and only flags the ratio. The draft is sent to the selected model on this machine only and never written to the Session record; disabling the plugin removes the button and the notice, and any strengthened draft stays as it is.",
+    "detail": "docs/DETAIL.md"
+  },
+  "button": {
+    "label": "Strengthen prompt",
+    "hint": "Rewrite the draft with the current model (replaces the draft; undo is available)",
+    "busy": "Strengthening the prompt…",
+    "empty": "Type something before strengthening",
+    "tooLong": "Draft is too long; the limit is {limit} characters"
+  },
+  "notice": {
+    "done": "Strengthened · {from} → {to} chars ({ratio}×)",
+    "over": "Strengthened · {from} → {to} chars ({ratio}×, over the {limit}× limit)",
+    "undo": "Undo",
+    "dismiss": "Dismiss the message (undo stays available)",
+    "undone": "Reverted to the original draft"
+  },
+  "error": {
+    "noModel": "This Session has no model selected yet",
+    "noLlm": "The model service is unavailable",
+    "timeout": "The model took too long; try again",
+    "empty": "The draft is empty",
+    "tooLong": "The draft exceeds {limit} characters; shorten it first",
+    "stale": "The draft changed; the result was discarded — press strengthen again",
+    "network": "Cannot reach the plugin service; try again in a moment",
+    "unknown": "Strengthening failed: {message}"
+  }
+}

@@ -1,0 +1,17 @@
+# 本插件不需要构建、也不需要 node_modules；以下条目只为防误提交。
+
+# 依赖与打包产物
+node_modules/
+dist/
+*.tgz
+
+# npm / 测试缓存与日志
+.npm-cache*/
+npm-debug.log*
+*.log
+
+# 编辑器与系统杂物
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
