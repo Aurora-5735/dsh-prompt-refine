@@ -261,6 +261,10 @@ npm test
 | `icon.svg` | 插件图标（36×36，自绘） |
 | `test/smoke-client.mjs` | 离线冒烟测试（见上节） |
 
+## AI 使用说明
+
+本仓库代码及相关文档在开发过程中，使用了 **DeepSeek Harness** 框架及 **DeepSeek-V4-Flash** 模型进行辅助生成。作者对最终生成内容进行了审核、测试与整理。
+
 ## 许可
 
 [MIT](LICENSE) © Aurora-5735
