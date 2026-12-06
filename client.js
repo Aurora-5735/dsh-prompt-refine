@@ -1,11 +1,17 @@
 /**
- * Prompt Strengthen — browser half.
+ * Prompt Refine — browser half.
  *
- * Adds a ✨ button to the composer tool row and a small outcome line above the
- * composer card. Pressing the button POSTs the unsent draft to this plugin's own
- * Host route, which asks the Session's selected model for a clearer rewrite and
- * answers with the text and its length ratio. The rewrite replaces the draft in
- * place; the line offers Undo, which puts the original draft back.
+ * Adds one ✨ button to the composer tool row. Pressing it POSTs the unsent
+ * draft to this plugin's own Host route, which asks the Session's selected
+ * model for a clearer rewrite and answers with the text and its length ratio.
+ * The rewrite replaces the draft in place, and the button itself turns into a
+ * ↺ undo button; pressing that puts the original draft back and the button
+ * returns to ✨.
+ *
+ * Every outcome is told on the button itself, which morphs between six states —
+ * busy, undo, empty, too-long, error and ready — so a failure only recolours the
+ * glyph and puts its reason in the tooltip and the screen-reader label, and the
+ * composer never gains a row.
  *
  * Nothing here touches the Session log: the draft is a composer-local value, so
  * no command card and no transcript entry appear.
@@ -13,26 +19,27 @@
  * Contract notes that matter for review:
  *  - The only dependency is `react`; no host client package is imported (a
  *    host-package import would blank the whole slot entry).
- *  - Styling is inline and reads `--dsw-alias-*` custom properties only, so the
- *    plugin never ships CSS the host has to load.
+ *  - Styling is inline and reads `--dsw-alias-*` custom properties only. The one
+ *    injected <style> exists solely because an inline style cannot declare the
+ *    busy spinner's `@keyframes`; it is removed when the plugin unloads.
  *  - `document.baseURI` (directory form) is the base for the relative route, so
  *    the same bundle works in the web window and in the desktop shell.
- *  - No path throws: a failed request, a non-JSON body, a rejected
- *    `setDraft` and a stale draft all resolve to a notice line instead.
+ *  - No path throws: a failed request, a non-JSON body, a rejected `setDraft`
+ *    and a stale draft all resolve to a button state instead.
  *
- * @module dsh-prompt-strengthen/client
+ * @module dsh-prompt-refine/client
  */
 
 window.__ModuleLoader__.load({
-  id: 'dsh-prompt-strengthen',
+  id: 'dsh-prompt-refine',
   factory(require) {
     const React = require('react')
     const h = React.createElement
 
     /** Locale namespace; also the settings/entry id the Host declares. */
-    const NS = 'prompt-strengthen'
+    const NS = 'prompt-refine'
     /** Route the Host half registers, relative to the page base. */
-    const ROUTE = 'prompt-strengthen/strengthen'
+    const ROUTE = 'prompt-refine/refine'
     /**
      * Client-side ceiling. The Host's own default model timeout is 60 s, so this
      * only fires when the Host itself never answers (dead server, dropped
@@ -40,73 +47,92 @@ window.__ModuleLoader__.load({
      */
     const CLIENT_TIMEOUT_MS = 90000
 
+    /**
+     * Dictionaries. The key set is the contract in the plan's locale section:
+     * zh and en are identical, every value is a non-empty string, and there is
+     * no `notice.*` key — outcomes live on the button now, not on a line.
+     */
     const zh = {
+      'meta.title': '提示词增强',
+      'meta.description': '在输入框工具行左侧新增一个 ✨ 按钮（增强提示词）。点击后调用当前会话所选模型，把输入框里还没发送的草稿重写成更清晰、结构化的提示词并原地覆盖；改完后按钮本身变成 ↺ 撤回按钮（品牌色描边），点一下即可还原原文，手动编辑草稿后自动变回 ✨。重写完整保留原始意图，长度不超过原文的 1.5 倍；超限仍会覆盖，只在按钮提示里标注比例。草稿只在本机发送给当前模型，不写入会话记录；插件关闭后按钮消失，已增强的草稿保持原样。',
+      'meta.detail': 'docs/DETAIL.zh.md',
       'button.label': '增强提示词',
-      'button.hint': '用当前模型重写草稿（会覆盖草稿内容，可撤回）',
+      'button.hint': '用当前模型重写草稿（会覆盖草稿，可撤回）',
       'button.busy': '正在增强提示词…',
       'button.empty': '请先输入内容再增强',
       'button.tooLong': '草稿太长了，超过 {limit} 字上限',
-      'notice.done': '已增强 · {from} 字 → {to} 字（{ratio}×）',
-      'notice.over': '已增强 · {from} 字 → {to} 字（{ratio}×，超过 {limit}× 上限）',
-      'notice.undo': '撤回',
-      'notice.dismiss': '关闭提示（保留撤回）',
-      'notice.undone': '已撤回为原草稿',
+      'button.undo': '撤回增强',
+      'button.undoHint': '已增强 · {from} 字 → {to} 字（{ratio}×）· 点一下撤回',
+      'button.undoOverHint': '已增强 · {from} 字 → {to} 字（{ratio}×，超过 {limit}×）· 点一下撤回',
+      'button.undone': '已撤回为原草稿',
       'error.noModel': '当前会话还没有选择模型，无法增强',
       'error.noLlm': '模型服务不可用',
       'error.timeout': '模型响应超时，请重试',
       'error.empty': '草稿是空的',
       'error.tooLong': '草稿超过 {limit} 字，请先精简',
+      'error.payloadTooLarge': '草稿太大了，单次请求上限 {maxBytes} 字节（约 6.4 万），请精简后重试',
       'error.stale': '草稿已变化，已放弃本次结果，可重新点击增强',
       'error.network': '无法连接插件服务，请稍后重试',
       'error.unknown': '增强失败：{message}',
     }
 
     const en = {
-      'button.label': 'Strengthen prompt',
+      'meta.title': 'Prompt Refine',
+      'meta.description': 'Adds a ✨ button (Refine prompt) at the left of the composer tool row. Pressing it rewrites the unsent draft in the composer with the model the current Session has selected, making it clearer and better structured, then replaces the draft in place; the button itself then turns into a ↺ undo button (brand-coloured outline) — press it once to put the original text back, and editing the draft turns it back into ✨. The rewrite keeps the original intent and stays within 1.5× the original length; going over still applies the rewrite and only flags the ratio in the button hint. The draft is sent to the selected model on this machine only and never written to the Session record; disabling the plugin removes the button, and any refined draft stays as it is. There is no notice line: every outcome, including undo, lives on this one button.',
+      'meta.detail': 'docs/DETAIL.md',
+      'button.label': 'Refine prompt',
       'button.hint': 'Rewrite the draft with the current model (replaces the draft; undo is available)',
-      'button.busy': 'Strengthening the prompt…',
-      'button.empty': 'Type something before strengthening',
+      'button.busy': 'Refining the prompt…',
+      'button.empty': 'Type something before refining',
       'button.tooLong': 'Draft is too long; the limit is {limit} characters',
-      'notice.done': 'Strengthened · {from} → {to} chars ({ratio}×)',
-      'notice.over': 'Strengthened · {from} → {to} chars ({ratio}×, over the {limit}× limit)',
-      'notice.undo': 'Undo',
-      'notice.dismiss': 'Dismiss the message (undo stays available)',
-      'notice.undone': 'Reverted to the original draft',
+      'button.undo': 'Undo refine',
+      'button.undoHint': 'Refined · {from} → {to} chars ({ratio}×) · click to undo',
+      'button.undoOverHint': 'Refined · {from} → {to} chars ({ratio}×, over the {limit}× limit) · click to undo',
+      'button.undone': 'Reverted to the original draft',
       'error.noModel': 'This Session has no model selected yet',
       'error.noLlm': 'The model service is unavailable',
       'error.timeout': 'The model took too long; try again',
       'error.empty': 'The draft is empty',
       'error.tooLong': 'The draft exceeds {limit} characters; shorten it first',
-      'error.stale': 'The draft changed; the result was discarded — press strengthen again',
+      'error.payloadTooLarge': 'The draft is too large; one request may carry {maxBytes} bytes. Shorten it and try again',
+      'error.stale': 'The draft changed; the result was discarded — press refine again',
       'error.network': 'Cannot reach the plugin service; try again in a moment',
-      'error.unknown': 'Strengthening failed: {message}',
+      'error.unknown': 'Refining failed: {message}',
     }
 
     /**
-     * Per-Session view state. A plain observable keeps the button and the notice
-     * in sync without either one owning the other; entries vanish with the page,
-     * which is what "undo lives until you reload" means.
+     * Per-Session view state. A plain observable keeps the button in sync
+     * without a component owning the data; entries vanish with the page, which
+     * is what "undo lives until you reload" means.
+     *
+     * Rendering only READS these tables. Every write happens inside a click
+     * handler or in the request chain that handler started, so a render can
+     * never change what the next render sees.
      */
     const state = {
       /** @type {Map<string, {original: string, text: string, ratio: number, overLimit: boolean, maxGrowthRatio: number, from: number, to: number}>} */
       records: new Map(),
       /** @type {Set<string>} */
       busy: new Set(),
-      /** @type {Map<string, {key: string, message: string, limit?: number, tone: 'error' | 'info'}>} */
-      notices: new Map(),
+      /**
+       * Latest failure per Session, keyed by a locale key. `draftRev` is the
+       * revision the failure belongs to, so an edit drops the red glyph instead
+       * of carrying the reason onto text it does not describe.
+       *
+       * `limit` and `maxBytes` are both optional and never both meaningful:
+       * `limit` is a CHARACTER ceiling (past which the button refuses locally),
+       * `maxBytes` is the transport byte ceiling, which no draft length can
+       * reach on its own and which therefore teaches nothing.
+       * @type {Map<string, {key: string, message: string, limit?: number, maxBytes?: number, draftRev: number}>}
+       */
+      errors: new Map(),
       /**
        * Character ceiling per Session, learned from a rejection. Lets the button
-       * warn before the next round trip instead of failing the same way twice.
+       * refuse locally before the next round trip instead of failing the same
+       * way twice.
        * @type {Map<string, number>}
        */
       limits: new Map(),
-      /**
-       * Sessions whose outcome line the user closed while the record still
-       * stands. The text goes away; the Undo chip stays, because dismissing a
-       * message must never destroy the only way back to the original draft.
-       * @type {Set<string>}
-       */
-      hidden: new Set(),
       /** @type {Set<() => void>} */
       listeners: new Set(),
     }
@@ -117,7 +143,7 @@ window.__ModuleLoader__.load({
         try {
           listener()
         } catch (cause) {
-          console.error('prompt-strengthen: a view subscriber crashed', cause)
+          console.error('prompt-refine: a view subscriber crashed', cause)
         }
       }
     }
@@ -130,7 +156,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Read a stable slice keyed by Session id. */
+    /** Read the rewrite record for one Session, if any. */
     function useEntry(sessionId) {
       return React.useSyncExternalStore(
         subscribe,
@@ -148,12 +174,12 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Read the last notice for one Session. */
-    function useNotice(sessionId) {
+    /** Read the last failure for one Session, if any. */
+    function useError(sessionId) {
       return React.useSyncExternalStore(
         subscribe,
-        () => state.notices.get(sessionId),
-        () => state.notices.get(sessionId),
+        () => state.errors.get(sessionId),
+        () => state.errors.get(sessionId),
       )
     }
 
@@ -163,15 +189,6 @@ window.__ModuleLoader__.load({
         subscribe,
         () => state.limits.get(sessionId),
         () => state.limits.get(sessionId),
-      )
-    }
-
-    /** Read whether the user closed this Session's outcome line. */
-    function useHidden(sessionId) {
-      return React.useSyncExternalStore(
-        subscribe,
-        () => state.hidden.has(sessionId),
-        () => state.hidden.has(sessionId),
       )
     }
 
@@ -227,8 +244,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Compare two drafts the way "is this still what we wrote" needs.
+     *
+     * Undo validity is decided on TEXT, never on the revision counter: our own
+     * `setDraft` bumps that counter too, so it cannot tell our write from the
+     * user's. Line-ending style and trailing whitespace are ignored, because the
+     * composer tends to keep a trailing newline of its own and a stray trailing
+     * space must not silently destroy the way back to the original.
+     */
+    function normalize(text) {
+      return text.replace(/\r\n/g, '\n').trimEnd()
+    }
+
+    /**
      * Format a ratio as a short multiplier: `1.3`, `1.45`, `1`. Two decimals at
-     * most, with trailing zeros dropped so the line matches the docs' `1.3×`.
+     * most, with trailing zeros dropped so the hint matches the docs' `1.3×`.
      */
     function formatRatio(ratio) {
       const value = typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : 1
@@ -268,10 +298,13 @@ window.__ModuleLoader__.load({
         case 'NO_MODEL_SELECTED': return 'error.noModel'
         case 'LLM_UNAVAILABLE': return 'error.noLlm'
         case 'CONNECTION_UNAVAILABLE': return 'error.noLlm'
-        case 'PROMPT_STRENGTHEN_TIMEOUT': return 'error.timeout'
+        case 'PROMPT_REFINE_TIMEOUT': return 'error.timeout'
         case 'EMPTY_DRAFT': return 'error.empty'
         case 'INPUT_TOO_LONG': return 'error.tooLong'
-        case 'PAYLOAD_TOO_LARGE': return 'error.tooLong'
+        // Its own key, not `error.tooLong`: this ceiling is BYTES, and the copy
+        // has to say so. Sharing the character copy would print a byte count as
+        // if it were a character count.
+        case 'PAYLOAD_TOO_LARGE': return 'error.payloadTooLarge'
         case 'NETWORK': return 'error.network'
         default: return 'error.unknown'
       }
@@ -285,11 +318,11 @@ window.__ModuleLoader__.load({
      *
      * @param {string} sessionId - owning Session, forwarded so the Host can read
      *   that Session's selected model.
-     * @param {string} draft - the text to strengthen.
+     * @param {string} draft - the text to refine.
      * @returns {Promise<Record<string, unknown>>} the Host payload, or a
      *   synthetic `{ok:false, code, message}`.
      */
-    async function requestStrengthen(sessionId, draft) {
+    async function requestRefine(sessionId, draft) {
       if (typeof fetch !== 'function') return failure('NETWORK', 'fetch is unavailable')
       const url = routeUrl()
       if (url === '') return failure('NETWORK', 'the page base is not a usable URL')
@@ -322,23 +355,49 @@ window.__ModuleLoader__.load({
         return payload
       } catch (cause) {
         const aborted = controller !== undefined && controller.signal.aborted
-        return failure(aborted ? 'PROMPT_STRENGTHEN_TIMEOUT' : 'NETWORK', describe(cause))
+        return failure(aborted ? 'PROMPT_REFINE_TIMEOUT' : 'NETWORK', describe(cause))
       } finally {
         if (timer !== undefined) clearTimeout(timer)
       }
     }
 
     /**
+     * The accent the undo state is drawn in.
+     *
+     * NOT `--dsw-alias-brand-primary`: in both shipped themes that token
+     * resolves to INK (`rgb(15,17,21)` light, `rgb(249,250,251)` dark), which is
+     * the very colour the ready glyph already uses — the undo icon would then
+     * not change at all. The host's own InputBar says as much in its sheet
+     * ("Business blue, not brand-primary: that token resolves to ink here") and
+     * draws its blue chrome with `--dsw-alias-state-business-primary`, which is
+     * the brand blue: `rgb(65,118,230)` light / `rgb(122,170,255)` dark.
+     */
+    const ACCENT = 'var(--dsw-alias-state-business-primary)'
+
+    /**
      * Shared button chrome, matching the host's own attach circle (28×28, round,
-     * selector fill) so the ✨ sits in the tool row as a peer rather than a
+     * selector fill) so the button sits in the tool row as a peer rather than a
      * smaller oddity. Disabled keeps the host's `.add:disabled` recipe — same
-     * fill and glyph colour, half opacity — instead of recolouring the glyph,
-     * which is what makes it read as a neighbour of `+` in both themes.
-     * `focus` draws the host's focus ring, since an inline style cannot express
+     * fill and glyph colour, half opacity.
+     *
+     * Two states change more than the fill, because fill alone is not enough to
+     * read them at a glance:
+     *  - undo: accent-tinted background plus an inset 1.5px accent ring and an
+     *    accent glyph. It is still an ordinary enabled button, so hover deepens
+     *    the tint instead of falling back to the neutral hover fill.
+     *  - error: error glyph plus an inset 1.5px error ring.
+     * Both use `box-shadow: inset`, never `outline`: an outline would fight the
+     * `:focus-visible` ring this button draws for the keyboard.
+     * `focus` draws that ring, since an inline style cannot express
      * `:focus-visible`.
      */
-    function chrome(active, disabled, focus) {
+    function chrome(parts) {
+      const { hover, focus, disabled, stateName } = parts
+      const undoing = stateName === 'undo'
+      const failing = stateName === 'error'
       return {
+        // Anchor for the visually hidden live region the button carries.
+        position: 'relative',
         display: 'grid',
         placeItems: 'center',
         flex: 'none',
@@ -348,10 +407,23 @@ window.__ModuleLoader__.load({
         margin: '0',
         border: 'none',
         borderRadius: '999px',
-        background: active && !disabled
-          ? 'var(--dsw-alias-interactive-bg-hover-solid)'
-          : 'var(--dsw-specific-selector)',
-        color: 'var(--dsw-alias-label-primary)',
+        background: undoing
+          ? (hover
+            ? `color-mix(in srgb, ${ACCENT} 18%, var(--dsw-specific-selector))`
+            : `color-mix(in srgb, ${ACCENT} 12%, var(--dsw-specific-selector))`)
+          : hover && !disabled
+            ? 'var(--dsw-alias-interactive-bg-hover-solid)'
+            : 'var(--dsw-specific-selector)',
+        color: undoing
+          ? ACCENT
+          : failing
+            ? 'var(--dsw-alias-state-error-primary)'
+            : 'var(--dsw-alias-label-primary)',
+        boxShadow: undoing
+          ? `inset 0 0 0 1.5px ${ACCENT}`
+          : failing
+            ? 'inset 0 0 0 1.5px var(--dsw-alias-state-error-primary)'
+            : 'none',
         cursor: disabled ? 'default' : 'pointer',
         opacity: disabled ? '0.5' : '1',
         lineHeight: '0',
@@ -359,7 +431,7 @@ window.__ModuleLoader__.load({
           ? '2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))'
           : 'none',
         outlineOffset: '2px',
-        transition: 'background 120ms ease, opacity 120ms ease',
+        transition: 'background 120ms ease, color 120ms ease, box-shadow 120ms ease, opacity 120ms ease',
       }
     }
 
@@ -381,15 +453,24 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Focus-ring style for the small text links inside the notice. */
-    function linkFocus(focus) {
-      return focus
-        ? {
-          outline: '2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))',
-          outlineOffset: '1px',
-          borderRadius: '2px',
-        }
-        : { outline: 'none' }
+    /**
+     * Screen-reader-only style for the live region.
+     *
+     * Visually gone (1px, clipped) but still in the accessibility tree, so a
+     * state change is announced even though the button shows no visible text at
+     * all. It does not fight the label: `aria-label` names the control, and the
+     * polite live region speaks only when its content actually changes.
+     */
+    const visuallyHidden = {
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      padding: '0',
+      margin: '-1px',
+      border: '0',
+      overflow: 'hidden',
+      clipPath: 'inset(50%)',
+      whiteSpace: 'nowrap',
     }
 
     /** The ✨ glyph: a four-point spark with a small companion, drawn inline. */
@@ -415,6 +496,64 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    /**
+     * The ↺ glyph: the same undo mark the plugin's own preview draws, so the
+     * button and the documentation show one symbol. Stroked, not filled, so the
+     * accent colour comes from `currentColor` in both themes.
+     */
+    function UndoGlyph(props) {
+      const size = props.size ?? 14
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: '2.4',
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        focusable: 'false',
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M9 14 4 9l5-5' }),
+      h('path', { d: 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11' }))
+    }
+
+    /**
+     * The busy arc: the host's own sending spinner (a faint full circle with one
+     * quarter turning), drawn here instead of shipped as CSS so the seat needs
+     * no stylesheet. The turn itself comes from the injected `ps-spin` keyframes,
+     * which can only be declared in a real style element.
+     */
+    function BusySpinner() {
+      return h('svg', {
+        width: 14,
+        height: 14,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+        style: { display: 'block' },
+      },
+      h('circle', {
+        cx: 8,
+        cy: 8,
+        r: 6,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeOpacity: '0.35',
+        strokeWidth: '2',
+      }),
+      h('path', {
+        d: 'M8 2a6 6 0 0 1 6 6',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: '2',
+        strokeLinecap: 'round',
+      }))
+    }
+
     /** The button body; separated so hooks only run once the props are proven. */
     function ButtonBody(props) {
       const { useInput, inputActions } = props
@@ -422,340 +561,316 @@ window.__ModuleLoader__.load({
       const sessionId = props.sessionId ?? ''
       const draft = useInput((snapshot) => snapshot.draft)
       const draftRev = useInput((snapshot) => snapshot.draftRev)
+      const entry = useEntry(sessionId)
       const busy = useBusy(sessionId)
+      const error = useError(sessionId)
       const limit = useLimit(sessionId)
       const [hover, setHover] = React.useState(false)
       const [focus, setFocus] = React.useState(false)
+      // One-shot outcome text for the live region, paired with the draft it
+      // describes. A revert leaves no state behind to announce, so the handler
+      // parks the sentence here; it is shown only while the draft still matches
+      // that snapshot, and goes quiet on its own when the user types — decided by
+      // reading, never by writing, during render.
+      const [announcement, setAnnouncement] = React.useState(null)
 
+      // The seat's React surface here is `useState`/`useRef`/`useCallback`/
+      // `useSyncExternalStore` only, so the "latest values" mirror is refreshed
+      // during render: nothing but a click handler or the request chain it
+      // started ever reads it, and both run after render. It carries no view
+      // state — `state.*` stays untouched by rendering — it only lets an async
+      // continuation compare the revision it started from with the one that is
+      // current when the answer arrives.
       const latest = React.useRef({ draft, draftRev })
       latest.current = { draft, draftRev }
 
-      const empty = typeof draft !== 'string' || draft.trim() === ''
-      const tooLong = typeof limit === 'number' && !empty && codePoints(draft) > limit
-      const disabled = busy || empty || tooLong
-      // The tooltip is the only affordance that can say "this overwrites the
-      // draft", so the ready state says it; the disabled states say why instead.
-      const title = busy
-        ? t('button.busy')
-        : empty
-          ? t('button.empty')
-          : tooLong
-            ? t('button.tooLong', { limit: formatLimit(limit) })
-            : t('button.hint')
-      const label = busy || disabled ? title : t('button.label')
-      const stateName = busy ? 'busy' : empty ? 'empty' : tooLong ? 'too-long' : 'ready'
+      const text = typeof draft === 'string' ? draft : ''
+      const empty = text.trim() === ''
+      const tooLong = !empty && typeof limit === 'number' && codePoints(text) > limit
+      // Undo is valid on TEXT, not on the revision counter (see `normalize`).
+      // Editing the draft therefore drops the ↺, and typing the same text back
+      // deliberately brings it back — an intentional, documented behaviour.
+      const undoing = !busy && entry !== undefined && normalize(text) === normalize(entry.text)
+      // A failure is bound to the revision it was raised for: the red glyph can
+      // never sit on a draft it does not describe, and one edit clears it.
+      const failing = !busy && !undoing && !empty && !tooLong
+        && error !== undefined && error.draftRev === draftRev
+
+      const undoHint = entry === undefined
+        ? ''
+        : t(entry.overLimit ? 'button.undoOverHint' : 'button.undoHint', {
+          from: entry.from,
+          to: entry.to,
+          ratio: formatRatio(entry.ratio),
+          limit: formatLimit(entry.maxGrowthRatio),
+        })
+      const errorHint = error === undefined
+        ? ''
+        : t(error.key, {
+          limit: error.limit === undefined ? '' : formatLimit(error.limit),
+          maxBytes: error.maxBytes === undefined ? '' : String(error.maxBytes),
+          message: error.message,
+        })
+
+      // One label for the tooltip AND the screen reader, so the two never
+      // disagree. Priority: busy, undo, empty, too-long, error, ready.
+      let stateName = 'ready'
+      let hint = t('button.label')
+      let disabled = false
+      if (busy) {
+        stateName = 'busy'
+        hint = t('button.busy')
+        disabled = true
+      } else if (undoing) {
+        stateName = 'undo'
+        hint = undoHint
+      } else if (empty) {
+        stateName = 'empty'
+        hint = t('button.empty')
+        disabled = true
+      } else if (tooLong) {
+        stateName = 'too-long'
+        hint = t('button.tooLong', { limit: formatLimit(limit) })
+        disabled = true
+      } else if (failing) {
+        stateName = 'error'
+        hint = errorHint
+      }
 
       const run = React.useCallback(() => {
+        // A request already in flight wins: a second click must not start a
+        // second round trip while the first one is still unanswered.
+        if (state.busy.has(sessionId)) return
+        // Snapshot the draft this request is for: that revision is what a later
+        // failure is bound to, and comparing it on arrival is what keeps a slow
+        // answer from overwriting something the user typed meanwhile.
         const started = latest.current
         if (typeof started.draft !== 'string' || started.draft.trim() === '') return
-        if (state.busy.has(sessionId)) return
+        // A known ceiling refuses locally. The button is already disabled in the
+        // too-long state, so this only matters for a synthetic click — but the
+        // point of remembering the limit is that the same request never goes out
+        // twice, and that must not depend on the DOM honouring `disabled`.
+        const knownLimit = state.limits.get(sessionId)
+        if (typeof knownLimit === 'number' && codePoints(started.draft) > knownLimit) return
         state.busy.add(sessionId)
-        state.notices.delete(sessionId)
-        state.hidden.delete(sessionId)
+        state.errors.delete(sessionId)
+        setAnnouncement(null)
         emit()
         void (async () => {
           let payload
           try {
-            payload = await requestStrengthen(sessionId, started.draft)
+            payload = await requestRefine(sessionId, started.draft)
           } catch (cause) {
-            // requestStrengthen is total by construction; this is belt and braces
-            // so a surprise can never leave the button stuck on "busy".
+            // requestRefine is total by construction; this is belt and
+            // braces so a surprise can never leave the button stuck on busy.
             payload = failure('NETWORK', describe(cause))
           }
           state.busy.delete(sessionId)
           try {
             if (payload.ok !== true || typeof payload.text !== 'string') {
-              const limit = typeof payload.limit === 'number' && Number.isFinite(payload.limit)
+              const learned = typeof payload.limit === 'number' && Number.isFinite(payload.limit)
                 ? payload.limit
                 : undefined
-              if (limit !== undefined) state.limits.set(sessionId, limit)
+              // A length rejection teaches the button the ceiling: from here on
+              // the over-long draft is refused locally (the too-long state wins
+              // the priority order), so the same request never goes out twice.
+              // Only the CHARACTER ceiling teaches anything: `limit` counts code
+              // points, while `PAYLOAD_TOO_LARGE` reports `maxBytes` in bytes and
+              // deliberately carries no `limit` — learning a byte count as a
+              // character ceiling would disable the button until the draft
+              // reached 65536 characters, which is not the rule the Host applies.
+              if (learned !== undefined) state.limits.set(sessionId, learned)
               let key = errorKey(payload.code)
-              // `error.tooLong` interpolates a limit; without one the line would
+              // `error.tooLong` interpolates a limit; without one the hint would
               // read "exceeds {limit}", so fall back to the Host's own message.
-              if (key === 'error.tooLong' && limit === undefined) key = 'error.unknown'
-              state.notices.set(sessionId, {
+              if (key === 'error.tooLong' && learned === undefined) key = 'error.unknown'
+              const maxBytes = typeof payload.maxBytes === 'number' && Number.isFinite(payload.maxBytes)
+                ? payload.maxBytes
+                : undefined
+              // Same reasoning one field over: the byte copy interpolates a byte
+              // count, and a Host that predates this field would leave it blank.
+              if (key === 'error.payloadTooLarge' && maxBytes === undefined) key = 'error.unknown'
+              state.errors.set(sessionId, {
                 key,
                 message: typeof payload.message === 'string' ? payload.message : '',
-                limit,
-                tone: 'error',
+                ...learned === undefined ? {} : { limit: learned },
+                ...maxBytes === undefined ? {} : { maxBytes },
+                draftRev: started.draftRev,
               })
               return
             }
-            // The draft is user-owned: never clobber an edit made while waiting.
-            if (latest.current.draftRev !== started.draftRev) {
-              state.notices.set(sessionId, { key: 'error.stale', message: '', tone: 'error' })
-              return
-            }
-            state.notices.delete(sessionId)
-            state.hidden.delete(sessionId)
-            const text = payload.text
+            // The draft is user-owned: a result for text that is no longer there
+            // is dropped rather than written over the newer draft. Nothing is
+            // flagged — the button must not turn red for an edit the user made,
+            // and an error bound to this old revision could never be shown
+            // anyway (the error state requires a matching `draftRev`). The
+            // `error.stale` copy stays in both dictionaries so the key set still
+            // matches the locale contract, even though this path stays silent.
+            if (latest.current.draftRev !== started.draftRev) return
+            state.errors.delete(sessionId)
+            const rewritten = payload.text
             state.records.set(sessionId, {
               original: started.draft,
-              text,
+              text: rewritten,
               ratio: typeof payload.ratio === 'number'
                 ? payload.ratio
-                : codePoints(text) / Math.max(1, codePoints(started.draft)),
+                : codePoints(rewritten) / Math.max(1, codePoints(started.draft)),
               overLimit: payload.overLimit === true,
               maxGrowthRatio: typeof payload.maxGrowthRatio === 'number' ? payload.maxGrowthRatio : 1.5,
               from: typeof payload.originalLength === 'number' ? payload.originalLength : codePoints(started.draft),
-              to: typeof payload.strengthenedLength === 'number' ? payload.strengthenedLength : codePoints(text),
+              to: typeof payload.refinedLength === 'number' ? payload.refinedLength : codePoints(rewritten),
             })
             try {
-              inputActions.setDraft(text)
+              inputActions.setDraft(rewritten)
               if (typeof inputActions.persistDraft === 'function') inputActions.persistDraft()
             } catch (cause) {
-              // The editor refused the replacement (it was locked or unmounted):
-              // report it instead of leaving a notice that points at a draft the
-              // user never received.
+              // The editor refused the replacement (locked or unmounted): drop
+              // the snapshot, so the button does not offer to undo text the user
+              // never received.
               state.records.delete(sessionId)
-              state.notices.set(sessionId, { key: 'error.stale', message: describe(cause), tone: 'error' })
+              state.errors.set(sessionId, {
+                key: 'error.unknown',
+                message: describe(cause),
+                draftRev: started.draftRev,
+              })
             }
           } catch (cause) {
-            state.notices.set(sessionId, { key: 'error.unknown', message: describe(cause), tone: 'error' })
+            state.errors.set(sessionId, {
+              key: 'error.unknown',
+              message: describe(cause),
+              draftRev: started.draftRev,
+            })
           } finally {
             emit()
           }
         })()
+      }, [inputActions, sessionId])
+
+      /**
+       * Roll the draft back to the text this record replaced.
+       *
+       * The record is dropped only after `setDraft` succeeded: if the editor
+       * refuses the write, the way back must survive.
+       */
+      const undo = React.useCallback(() => {
+        const record = state.records.get(sessionId)
+        if (record === undefined) return
+        try {
+          inputActions.setDraft(record.original)
+          if (typeof inputActions.persistDraft === 'function') inputActions.persistDraft()
+          state.records.delete(sessionId)
+          state.errors.delete(sessionId)
+          // Remember WHICH draft this sentence is about: it stays readable only
+          // while the draft still equals the original we just restored.
+          setAnnouncement({ text: t('button.undone'), draft: record.original })
+        } catch (cause) {
+          state.errors.set(sessionId, {
+            key: 'error.unknown',
+            message: describe(cause),
+            draftRev: latest.current.draftRev,
+          })
+        }
+        emit()
       }, [inputActions, sessionId, t])
+
+      // The node's whole behaviour comes from the state it is already in, so a
+      // click needs no branch at the element level: undo rolls back, error
+      // retries, ready refines, and the disabled states never fire.
+      const onClick = undoing ? undo : run
+      // The live region always carries the state's full sentence — the same one
+      // the tooltip and the label show — so a transition (busy → undo, → error)
+      // is announced instead of only changing the visual. After a revert the
+      // one-shot sentence wins, but only while the draft is still the original
+      // it restored: one keystroke retires it, and the state speaks again.
+      const stillRestored = announcement !== null && normalize(text) === normalize(announcement.draft)
+      const live = stillRestored ? announcement.text : hint
+
+      const glyph = stateName === 'busy'
+        ? h(BusySpinner, null)
+        : stateName === 'undo'
+          ? h(UndoGlyph, { size: 14 })
+          : h(SparkGlyph, { size: 14 })
+
+      // The label is one sentence and cannot also explain the side effect
+      // (pressing overwrites the draft, undo brings it back) or name the plain
+      // action while carrying the numbers. `aria-description` carries that
+      // second, quieter sentence exactly on the states where it helps — without
+      // competing with the label and without a second visible string.
+      // `button.undo` lives here so the label can stay the numeric hint.
+      const description = stateName === 'ready'
+        ? t('button.hint')
+        : stateName === 'undo'
+          ? t('button.undo')
+          : undefined
 
       return h('button', {
         type: 'button',
-        'aria-label': label,
-        title,
+        // Always a complete sentence, never a bare word: the label names the
+        // action AND its outcome (or why it cannot run right now).
+        'aria-label': hint,
+        title: hint,
+        ...description === undefined ? {} : { 'aria-description': description },
         'aria-busy': busy ? 'true' : 'false',
         disabled,
-        onClick: run,
+        onClick,
         onPointerEnter: () => { setHover(true) },
         onPointerLeave: () => { setHover(false) },
         // `:focus-visible`, not `:focus`: a mouse click must not leave a ring
         // behind. The host's PermissionSelect does the same.
         onFocus: (event) => { setFocus(focusVisible(event)) },
         onBlur: () => { setFocus(false) },
-        style: chrome(hover, disabled, focus),
-        'data-prompt-strengthen': 'button',
-        'data-prompt-strengthen-state': stateName,
-      }, h(SparkGlyph, { size: 14 }))
+        style: chrome({ hover, focus, disabled, stateName }),
+        'data-prompt-refine': 'button',
+        'data-prompt-refine-state': stateName,
+      }, glyph, h('span', {
+        role: 'status',
+        'aria-live': 'polite',
+        style: visuallyHidden,
+      }, live))
     }
 
     /** Composer tool-row entry point. */
-    function StrengthenButton(props) {
+    function RefineButton(props) {
       if (typeof props.useInput !== 'function') return null
       if (props.inputActions === undefined || typeof props.inputActions.setDraft !== 'function') return null
       return h(ButtonBody, props)
     }
 
-    /**
-     * One compact line above the composer card: what happened, plus Undo.
-     *
-     * Undo is the only route back to the original draft, so it is owned by the
-     * record, not by the notice: dismissing a transient message never removes
-     * it. The line itself disappears once the record is undone or a newer
-     * rewrite replaces it.
-     */
-    function NoticeBody(props) {
-      const { inputActions } = props
-      const t = translator(props)
-      const sessionId = props.sessionId ?? ''
-      const entry = useEntry(sessionId)
-      const notice = useNotice(sessionId)
-      const busy = useBusy(sessionId)
-      const hidden = useHidden(sessionId)
-      const [hoverUndo, setHoverUndo] = React.useState(false)
-      const [hoverClose, setHoverClose] = React.useState(false)
-      const [focusUndo, setFocusUndo] = React.useState(false)
-      const [focusClose, setFocusClose] = React.useState(false)
-
-      const undo = React.useCallback(() => {
-        if (entry === undefined) return
-        try {
-          inputActions.setDraft(entry.original)
-          if (typeof inputActions.persistDraft === 'function') inputActions.persistDraft()
-          state.records.delete(sessionId)
-          state.hidden.delete(sessionId)
-          state.notices.set(sessionId, { key: 'notice.undone', message: '', tone: 'info' })
-        } catch (cause) {
-          state.notices.set(sessionId, { key: 'error.unknown', message: describe(cause), tone: 'error' })
-        }
-        emit()
-      }, [entry, inputActions, sessionId])
-
-      // Dismissing drops the TEXT only: the record and its Undo chip survive, so
-      // closing a line can never destroy the one way back to the original.
-      const dismiss = React.useCallback(() => {
-        state.notices.delete(sessionId)
-        state.hidden.add(sessionId)
-        emit()
-      }, [sessionId])
-
-      if (entry === undefined && notice === undefined && !busy) return null
-
-      // What is left once the text is closed: just the Undo chip, still reachable.
-      const bare = entry !== undefined && !busy && notice === undefined && hidden
-
-      // Host dock geometry: the line spans the composer card minus its inset, so
-      // it lines up with TodoPanel/QueueDock above the input instead of floating.
-      // `bare` shrinks it to the Undo chip alone once the user closed the text.
-      const row = {
-        boxSizing: 'border-box',
-        flex: 'none',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: bare ? 'flex-end' : 'flex-start',
-        gap: '8px',
-        // Card cap minus FOUR insets, exactly like TodoPanel and GoalBar
-        // (`GoalBar.module.css:7-15,27`): two insets of side clearance plus the
-        // dock's own pair. Subtracting only the pair leaves this line 8px wider
-        // per side than the cards it stacks between, so the edges stop lining up.
-        width: 'calc(100% - var(--dsh-composer-side-clearance, 0px) - var(--dsh-composer-side-clearance, 0px) - var(--dsh-composer-dock-inset, 8px) - var(--dsh-composer-dock-inset, 8px) - var(--dsh-composer-dock-inset, 8px) - var(--dsh-composer-dock-inset, 8px))',
-        maxWidth: 'calc(var(--dsh-composer-card-max-width, 100%) - 4 * var(--dsh-composer-dock-inset, 8px))',
-        margin: '0 auto',
-        minHeight: '26px',
-        padding: bare ? '0' : '4px 8px',
-        borderRadius: 'var(--dsw-radius-md)',
-        background: bare ? 'transparent' : 'var(--dsw-alias-interactive-bg-hover)',
-        color: 'var(--dsw-alias-label-secondary)',
-        font: 'inherit',
-        fontSize: '12px',
-        lineHeight: '18px',
-        // No `overflow: hidden` here: it would clip the focus rings the two text
-        // buttons draw outside their own box. The label span clips itself.
-      }
-      const text = {
-        flex: '1 1 auto',
-        minWidth: '0',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-      }
-      const link = (active, focus) => ({
-        border: 'none',
-        background: 'transparent',
-        padding: '2px 6px',
-        margin: '0',
-        borderRadius: 'var(--dsw-radius-sm)',
-        font: 'inherit',
-        fontSize: '12px',
-        lineHeight: '18px',
-        color: active ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)',
-        textDecoration: active ? 'underline' : 'none',
-        cursor: 'pointer',
-        flex: '0 0 auto',
-        ...linkFocus(focus),
-      })
-
-      const children = []
-      if (busy) {
-        // A request can take up to the Host's own timeout, so the line says so
-        // instead of leaving the user with a dimmed button and no progress.
-        children.push(h('span', {
-          key: 'busy',
-          role: 'status',
-          'aria-live': 'polite',
-          style: { ...text, color: 'var(--dsw-alias-label-secondary)' },
-        }, t('button.busy')))
-      } else if (notice !== undefined) {
-        children.push(h('span', {
-          key: 'notice',
-          role: 'status',
-          'aria-live': 'polite',
-          style: {
-            ...text,
-            color: notice.tone === 'info'
-              ? 'var(--dsw-alias-label-secondary)'
-              : 'var(--dsw-alias-state-error-primary)',
-          },
-        }, t(notice.key, { limit: notice.limit ?? '', message: notice.message })))
-      } else if (entry !== undefined && !hidden) {
-        children.push(h('span', {
-          key: 'text',
-          role: 'status',
-          'aria-live': 'polite',
-          style: {
-            ...text,
-            color: entry.overLimit ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-secondary)',
-          },
-        }, t(entry.overLimit ? 'notice.over' : 'notice.done', {
-          from: entry.from,
-          to: entry.to,
-          ratio: formatRatio(entry.ratio),
-          limit: formatLimit(entry.maxGrowthRatio),
-        })))
-      }
-      if (entry !== undefined) {
-        children.push(h('button', {
-          key: 'undo',
-          type: 'button',
-          title: t('notice.undo'),
-          onClick: undo,
-          onPointerEnter: () => { setHoverUndo(true) },
-          onPointerLeave: () => { setHoverUndo(false) },
-          onFocus: (event) => { setFocusUndo(focusVisible(event)) },
-          onBlur: () => { setFocusUndo(false) },
-          style: bare
-            ? { ...link(hoverUndo, focusUndo), color: 'var(--dsw-alias-brand-primary)' }
-            : link(hoverUndo, focusUndo),
-          'data-prompt-strengthen': 'undo',
-        }, t('notice.undo')))
-      }
-      if (notice !== undefined || (entry !== undefined && !hidden)) {
-        children.push(h('button', {
-          key: 'close',
-          type: 'button',
-          'aria-label': t('notice.dismiss'),
-          title: t('notice.dismiss'),
-          onClick: dismiss,
-          onPointerEnter: () => { setHoverClose(true) },
-          onPointerLeave: () => { setHoverClose(false) },
-          onFocus: (event) => { setFocusClose(focusVisible(event)) },
-          onBlur: () => { setFocusClose(false) },
-          style: { ...link(hoverClose, focusClose), fontSize: '14px', padding: '0 4px' },
-          'data-prompt-strengthen': 'dismiss',
-        }, '×'))
-      }
-
-      return h('div', {
-        style: row,
-        'data-prompt-strengthen': 'notice',
-      }, children)
-    }
-
-    /** Composer dock entry point; hides itself until there is something to say. */
-    function StrengthenNotice(props) {
-      if (typeof props.useInput !== 'function') return null
-      if (props.inputActions === undefined || typeof props.inputActions.setDraft !== 'function') return null
-      return h(NoticeBody, props)
-    }
-
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        // Dictionaries first: both seats translate through this namespace, and a
+        // Dictionaries first: the seat translates through this namespace, and a
         // duplicate (ns, locale) registration throws, so it rides ctx.effect.
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'prompt-strengthen: dictionaries')
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'prompt-refine: dictionaries')
 
-        // The button sits where the host keeps its own compact composer tools.
-        // `inject` is session-scoped, so the framework passes binding.key (the
-        // Session id) as the first argument; the seat hands it to the component.
+        // The only DOM the plugin adds: `@keyframes` cannot be expressed in an
+        // inline style, and the busy state needs one to turn its arc. Scoped by
+        // the button's own data attributes so nothing else in the app matches,
+        // and removed again when the plugin unloads.
+        ctx.effect(() => {
+          if (typeof document === 'undefined') return () => {}
+          const el = document.createElement('style')
+          el.setAttribute('data-prompt-refine', 'style')
+          el.textContent = '@keyframes ps-spin{to{transform:rotate(360deg)}}'
+            + '[data-prompt-refine="button"][data-prompt-refine-state="busy"] svg{'
+            + 'animation:ps-spin 800ms linear infinite}'
+            + '@media (prefers-reduced-motion: reduce){'
+            + '[data-prompt-refine="button"][data-prompt-refine-state="busy"] svg{animation-duration:2400ms}}'
+          document.head.appendChild(el)
+          return () => { el.remove() }
+        }, 'prompt-refine: animation')
+
+        // One slot only: the button sits where the host keeps its own compact
+        // composer tools. `inject` is session-scoped, so the framework passes
+        // binding.key (the Session id) as the first argument; the seat hands it
+        // to the component.
         ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
           name: 'conversation.input.left',
-          id: 'prompt-strengthen.button',
+          id: 'prompt-refine.button',
           order: 10,
           locale: NS,
           inject: (sessionId) => ({ sessionId }),
-        }, StrengthenButton))
-
-        // The outcome line rides `conversation.input.dock`: the one dock the
-        // Conversation renders in EVERY phase, including the blank hero Session
-        // where `conversation.composer.dock` is skipped (it is composer-variant
-        // only). Without this the result — and Undo with it — never appeared for
-        // a first prompt typed into a brand-new Session.
-        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
-          name: 'conversation.input.dock',
-          id: 'prompt-strengthen.notice',
-          order: 10,
-          locale: NS,
-          inject: (sessionId) => ({ sessionId }),
-        }, StrengthenNotice))
+        }, RefineButton))
       },
     }
   },

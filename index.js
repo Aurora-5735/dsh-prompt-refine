@@ -1,7 +1,7 @@
 /**
- * Prompt Strengthen — Host half.
+ * Prompt Refine — Host half.
  *
- * Owns one HTTP route the browser half calls when the composer's "strengthen"
+ * Owns one HTTP route the browser half calls when the composer's "refine"
  * button is pressed: it rewrites a draft into a clearer, structured prompt with
  * the model the Session already has selected, and answers with the rewritten
  * text plus the length ratio. Nothing is written to the Session log — the draft
@@ -12,20 +12,20 @@
  * feature: that keeps the Host/Origin fence and the browser authentication in
  * front of every call.
  *
- * @module dsh-prompt-strengthen
+ * @module dsh-prompt-refine
  */
 
 import z from '@deepseek-ai/schemastery'
 import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 
 /** Plugin name shown in diagnostics. */
-export const name = 'prompt-strengthen'
+export const name = 'prompt-refine'
 
 /** The route is the only seam this half needs; `connection` is probed structurally. */
 export const inject = ['webServer']
 
 /** Route the browser half POSTs to. Relative on the page, exact on the Host. */
-const STRENGTHEN_PATH = '/prompt-strengthen/strengthen'
+const REFINE_PATH = '/prompt-refine/refine'
 
 /** Request bodies above this are refused before any model call. */
 const MAX_BODY_BYTES = 64 * 1024
@@ -35,7 +35,7 @@ const CODE = {
   noModel: 'NO_MODEL_SELECTED',
   emptyDraft: 'EMPTY_DRAFT',
   tooLong: 'INPUT_TOO_LONG',
-  timeout: 'PROMPT_STRENGTHEN_TIMEOUT',
+  timeout: 'PROMPT_REFINE_TIMEOUT',
   model: 'MODEL_ERROR',
   noLlm: 'LLM_UNAVAILABLE',
 }
@@ -147,6 +147,25 @@ function sendMethodNotAllowed(res, allow) {
 }
 
 /**
+ * Refuse an oversized body, telling the browser HOW large is allowed.
+ *
+ * `maxBytes` is the byte ceiling, not a character ceiling: the two only coincide
+ * for pure ASCII. It is reported in its own field rather than as `limit`, because
+ * `limit` means "characters of draft" everywhere else in this contract (and the
+ * browser half remembers it as the draft ceiling), so reusing it here would make
+ * the button disable itself on a number that no character count could reach.
+ * @param res - the response to answer on.
+ */
+function sendPayloadTooLarge(res) {
+  sendJson(res, 413, {
+    ok: false,
+    code: 'PAYLOAD_TOO_LARGE',
+    message: `body must stay under ${String(MAX_BODY_BYTES)} bytes`,
+    maxBytes: MAX_BODY_BYTES,
+  })
+}
+
+/**
  * Read a bounded JSON body.
  * @returns the parsed value, or undefined after answering with an error status.
  */
@@ -159,7 +178,7 @@ async function readJsonBody(req, res) {
   const declared = Number(req.headers['content-length'] ?? '0')
   if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
     req.resume()
-    sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: `body must stay under ${String(MAX_BODY_BYTES)} bytes` })
+    sendPayloadTooLarge(res)
     return undefined
   }
   const chunks = []
@@ -167,7 +186,7 @@ async function readJsonBody(req, res) {
   for await (const chunk of req) {
     size += chunk.length
     if (size > MAX_BODY_BYTES) {
-      sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: `body must stay under ${String(MAX_BODY_BYTES)} bytes` })
+      sendPayloadTooLarge(res)
       return undefined
     }
     chunks.push(chunk)
@@ -262,7 +281,7 @@ async function rewrite(ctx, config, route, draft, sessionId) {
     }, controller.signal)
 
     const messages = [
-      createUserMessage({ content: [{ type: 'text', text: draft }], source: { kind: 'prompt-strengthen' } }),
+      createUserMessage({ content: [{ type: 'text', text: draft }], source: { kind: 'prompt-refine' } }),
     ]
     const assembler = new BlockAssembler()
     // `call.stream` re-checks `callConfigEquals` against the frozen config that
@@ -278,7 +297,7 @@ async function rewrite(ctx, config, route, draft, sessionId) {
       messages,
       system,
       sessionId,
-      purpose: 'prompt-strengthen',
+      purpose: 'prompt-refine',
       signal: controller.signal,
     })) {
       assembler.push(chunk)
@@ -302,13 +321,13 @@ async function rewrite(ctx, config, route, draft, sessionId) {
 }
 
 /**
- * Answer one strengthen request.
+ * Answer one refine request.
  * @param ctx - the plugin context.
  * @param config - the live plugin configuration.
  * @param req - the incoming request.
  * @param res - the response to answer on.
  */
-async function handleStrengthen(ctx, config, req, res) {
+async function handleRefine(ctx, config, req, res) {
   if (req.method !== 'POST') {
     sendMethodNotAllowed(res, 'POST')
     return
@@ -363,15 +382,15 @@ async function handleStrengthen(ctx, config, req, res) {
     return
   }
 
-  const strengthenedLength = codePoints(text)
-  const ratio = strengthenedLength / originalLength
+  const refinedLength = codePoints(text)
+  const ratio = refinedLength / originalLength
   const maxGrowthRatio = readNumber(config, 'maxGrowthRatio', 1.5)
   sendJson(res, 200, {
     ok: true,
     text,
     ratio,
     originalLength,
-    strengthenedLength,
+    refinedLength,
     maxGrowthRatio,
     overLimit: ratio > maxGrowthRatio,
     model: { provider: route.provider, model: route.model },
@@ -386,7 +405,7 @@ async function handleStrengthen(ctx, config, req, res) {
 export function apply(ctx, config) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
-    path: STRENGTHEN_PATH,
-    handler: (req, res) => handleStrengthen(ctx, config, req, res),
-  }), `prompt-strengthen: POST ${STRENGTHEN_PATH}`)
+    path: REFINE_PATH,
+    handler: (req, res) => handleRefine(ctx, config, req, res),
+  }), `prompt-refine: POST ${REFINE_PATH}`)
 }

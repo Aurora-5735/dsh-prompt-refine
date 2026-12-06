@@ -1,67 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" fill="none" role="img" aria-label="Prompt Strengthen rewrites the composer draft into a structured prompt and adds an undo entry below">
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" fill="none" role="img" aria-label="Prompt Refine rewrites the composer draft into a structured prompt in place, and the sparkle button in the tool row morphs into an undo button">
+  <!--
+    Self contained: no text, no script, no external reference.
+
+    Colours are the ENDFIELD theme LIGHT values, read from
+    dsh-endfield-theme/client/theme.css instead of invented:
+      page background   #F7F8F4   = dsw alias bg document preview
+      ink               #14170F   = dsw alias label primary
+      tool row fill     #8A8800 @ 16%  = dsw specific selector
+      undo accent       #6B6A00   = dsw alias state business primary (light)
+    The selector fill is a translucent value, so in the app the circle sits on
+    the composer surface (a 88% input-major wash over the page), not straight on
+    the page: this drawing stacks the selector fill and the accent wash directly
+    on the page colour, which keeps every hex above a real token value but makes
+    the circle read a touch cooler than the live button. The 28px circle, the
+    inset ring (a 13.25 radius stroke centred 0.75 inside the 14 edge) and the
+    12% wash are the code's proportions, not an illustration of them.
+    The undo button is the real recipe from client.js, not a simplification:
+    the selector fill, one 12% accent wash over it (that is the color-mix in
+    the code), an inset 1.5px accent ring on the 28px circle, and the glyph in
+    the same accent. It is deliberately NOT brand primary, which resolves to
+    ink in this theme and would leave the glyph looking unchanged.
+
+    What the drawing has to say: the same composer seat shows a sparkle
+    button on the left, an undo button on the right, nothing else moved and
+    no notice line appeared under the card.
+  -->
   <defs>
-    <linearGradient id="psPreviewAccent" x1="356" y1="56" x2="560" y2="208" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#5B8CFF" />
-      <stop offset="1" stop-color="#3D63E0" />
-    </linearGradient>
-    <linearGradient id="psPreviewSpark" x1="311" y1="101" x2="329" y2="119" gradientUnits="userSpaceOnUse">
+    <linearGradient id="psPreviewSpark" x1="311" y1="106" x2="329" y2="124" gradientUnits="userSpaceOnUse">
       <stop stop-color="#12C0A4" />
       <stop offset="1" stop-color="#0A7F70" />
     </linearGradient>
   </defs>
 
-  <!-- Before: the unsent draft, still loose and unstructured. -->
-  <rect x="32" y="44" width="260" height="176" rx="16" fill="#7C8AA0" fill-opacity="0.07" stroke="#8494AA" stroke-opacity="0.85" stroke-width="1.5" />
-  <rect x="56" y="76" width="196" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
-  <rect x="56" y="96" width="150" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
-  <rect x="56" y="114" width="208" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
-  <rect x="56" y="134" width="172" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
-  <rect x="56" y="152" width="88" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
+  <!-- Page -->
+  <rect x="0" y="0" width="640" height="300" fill="#F7F8F4" />
 
-  <!-- Composer tool row: add, then the strengthen button, then send. -->
-  <rect x="56" y="181" width="18" height="18" rx="5" stroke="#7E8DA3" stroke-opacity="0.9" stroke-width="1.5" />
-  <path d="M65 185.5v9M60.5 190h9" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="1.6" stroke-linecap="round" />
-  <rect x="80" y="174" width="30" height="30" rx="9" stroke="#4C7DF0" stroke-opacity="0.6" stroke-width="1.5" />
-  <rect x="84" y="178" width="22" height="22" rx="6" fill="url(#psPreviewAccent)" />
-  <g transform="translate(87.5 181.5)">
-    <path d="M6.4 1.6c.36 2.2 1.4 3.24 3.6 3.6-2.2.36-3.24 1.4-3.6 3.6-.36-2.2-1.4-3.24-3.6-3.6 2.2-.36 3.24-1.4 3.6-3.6Z" fill="#FFFFFF" />
-    <path d="M11.6 7.4c.26 1.58 1 2.32 2.58 2.58-1.58.26-2.32 1-2.58 2.58-.26-1.58-1-2.32-2.58-2.58 1.58-.26 2.32-1 2.58-2.58Z" fill="#FFFFFF" fill-opacity="0.7" />
+  <!-- Before: an unsent draft, still loose -->
+  <g>
+    <rect x="32" y="52" width="260" height="196" rx="16" fill="#7C8AA0" fill-opacity="0.07" stroke="#8494AA" stroke-opacity="0.85" stroke-width="1.5" />
+    <rect x="56" y="84" width="196" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
+    <rect x="56" y="104" width="150" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
+    <rect x="56" y="122" width="208" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
+    <rect x="56" y="144" width="172" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
+    <rect x="56" y="162" width="88" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
+
+    <!-- Composer tool row: attach, the refine button, send -->
+    <rect x="56" y="213" width="18" height="18" rx="5" stroke="#7E8DA3" stroke-opacity="0.9" stroke-width="1.5" />
+    <path d="M65 217.5v9M60.5 222h9" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="1.6" stroke-linecap="round" />
+
+    <!-- ready state: 28px circle on the selector fill, ink glyph -->
+    <circle cx="95" cy="222" r="14" fill="#8A8800" fill-opacity="0.16" />
+    <g transform="translate(88 215) scale(0.875)">
+      <path d="M6.4 1.6c.36 2.2 1.4 3.24 3.6 3.6-2.2.36-3.24 1.4-3.6 3.6-.36-2.2-1.4-3.24-3.6-3.6 2.2-.36 3.24-1.4 3.6-3.6Z" fill="#14170F" />
+      <path d="M11.6 7.4c.26 1.58 1 2.32 2.58 2.58-1.58.26-2.32 1-2.58 2.58-.26-1.58-1-2.32-2.58-2.58 1.58-.26 2.32-1 2.58-2.58Z" fill="#14170F" fill-opacity="0.55" />
+    </g>
+
+    <circle cx="256" cy="222" r="10" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.5" />
+    <path d="M256 227v-9M251.6 222.6l4.4-4.4 4.4 4.4" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
   </g>
-  <circle cx="264" cy="190" r="10" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.5" />
-  <path d="M264 195v-9M259.6 190.6l4.4-4.4 4.4 4.4" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
 
-  <!-- The rewrite: one model call, draft in, structured prompt out. -->
-  <g transform="translate(304 97) scale(2.5)">
+  <!-- One model call: draft in, structured prompt out -->
+  <g transform="translate(303 110) scale(2.5)">
     <path d="M6.4 1.6c.36 2.2 1.4 3.24 3.6 3.6-2.2.36-3.24 1.4-3.6 3.6-.36-2.2-1.4-3.24-3.6-3.6 2.2-.36 3.24-1.4 3.6-3.6Z" fill="url(#psPreviewSpark)" />
   </g>
-  <path d="M300 132h36" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="2" stroke-linecap="round" />
-  <path d="M330 126l6 6-6 6" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M296 176h36" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="2" stroke-linecap="round" />
+  <path d="M328 170l6 6-6 6" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 
-  <!-- After: the same composer, now holding a structured prompt. -->
-  <rect x="348" y="44" width="260" height="176" rx="16" fill="#7C8AA0" fill-opacity="0.07" stroke="#8494AA" stroke-opacity="0.85" stroke-width="1.5" />
-  <rect x="372" y="72" width="104" height="10" rx="5" fill="url(#psPreviewAccent)" />
-  <circle cx="376" cy="100" r="3" fill="#4C7DF0" fill-opacity="0.9" />
-  <rect x="388" y="96" width="168" height="8" rx="4" fill="#6B7A90" fill-opacity="0.82" />
-  <circle cx="376" cy="122" r="3" fill="#4C7DF0" fill-opacity="0.9" />
-  <rect x="388" y="118" width="144" height="8" rx="4" fill="#6B7A90" fill-opacity="0.82" />
-  <circle cx="376" cy="144" r="3" fill="#4C7DF0" fill-opacity="0.9" />
-  <rect x="388" y="140" width="176" height="8" rx="4" fill="#6B7A90" fill-opacity="0.82" />
-  <circle cx="376" cy="166" r="3" fill="#4C7DF0" fill-opacity="0.9" />
-  <rect x="388" y="162" width="120" height="8" rx="4" fill="#6B7A90" fill-opacity="0.82" />
-  <rect x="372" y="181" width="18" height="18" rx="5" stroke="#7E8DA3" stroke-opacity="0.9" stroke-width="1.5" />
-  <path d="M381 185.5v9M376.5 190h9" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="1.6" stroke-linecap="round" />
-  <circle cx="580" cy="190" r="10" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.5" />
-  <path d="M580 195v-9M575.6 190.6l4.4-4.4 4.4 4.4" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- After: the same composer, now holding a structured prompt -->
+  <g>
+    <rect x="348" y="52" width="260" height="196" rx="16" fill="#7C8AA0" fill-opacity="0.07" stroke="#8494AA" stroke-opacity="0.85" stroke-width="1.5" />
+    <rect x="372" y="80" width="112" height="10" rx="5" fill="#14170F" fill-opacity="0.88" />
+    <circle cx="376" cy="106" r="3" fill="#14170F" fill-opacity="0.55" />
+    <rect x="388" y="102" width="168" height="8" rx="4" fill="#14170F" fill-opacity="0.7" />
+    <circle cx="376" cy="130" r="3" fill="#14170F" fill-opacity="0.55" />
+    <rect x="388" y="126" width="144" height="8" rx="4" fill="#14170F" fill-opacity="0.7" />
+    <circle cx="376" cy="154" r="3" fill="#14170F" fill-opacity="0.55" />
+    <rect x="388" y="150" width="176" height="8" rx="4" fill="#14170F" fill-opacity="0.7" />
+    <circle cx="376" cy="178" r="3" fill="#14170F" fill-opacity="0.55" />
+    <rect x="388" y="174" width="120" height="8" rx="4" fill="#14170F" fill-opacity="0.7" />
 
-  <!-- Result line under the composer: lengths, ratio, undo. -->
-  <circle cx="357" cy="247" r="4.5" fill="#2FA97C" />
-  <rect x="370" y="243" width="40" height="8" rx="4" fill="#6B7A90" fill-opacity="0.78" />
-  <path d="M414 243l5 4-5 4" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="424" y="243" width="62" height="8" rx="4" fill="#4C7DF0" fill-opacity="0.72" />
-  <rect x="496" y="234" width="80" height="26" rx="13" fill="#4C7DF0" fill-opacity="0.1" stroke="#4C7DF0" stroke-opacity="0.72" stroke-width="1.5" />
-  <g transform="translate(510.8 239.8) scale(0.6)" stroke="#3D63E0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M9 14 4 9l5-5" />
-    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    <!-- Same tool row, same seat: only the button's own state changed -->
+    <rect x="372" y="213" width="18" height="18" rx="5" stroke="#7E8DA3" stroke-opacity="0.9" stroke-width="1.5" />
+    <path d="M381 217.5v9M376.5 222h9" stroke="#7E8DA3" stroke-opacity="0.95" stroke-width="1.6" stroke-linecap="round" />
+
+    <!-- undo state: selector fill, 12% accent wash, inset accent ring, accent glyph -->
+    <circle cx="411" cy="222" r="14" fill="#8A8800" fill-opacity="0.16" />
+    <circle cx="411" cy="222" r="14" fill="#6B6A00" fill-opacity="0.12" />
+    <circle cx="411" cy="222" r="13.25" stroke="#6B6A00" stroke-width="1.5" />
+    <g transform="translate(404 215) scale(0.58333)" fill="none" stroke="#6B6A00" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </g>
+
+    <circle cx="572" cy="222" r="10" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.5" />
+    <path d="M572 227v-9M567.6 222.6l4.4-4.4 4.4 4.4" stroke="#6B7A90" stroke-opacity="0.85" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
   </g>
-  <rect x="528" y="243" width="34" height="8" rx="4" fill="#4C7DF0" fill-opacity="0.78" />
 </svg>

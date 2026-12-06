@@ -1,9 +1,9 @@
 {
-  "name": "dsh-prompt-strengthen",
-  "version": "1.0.0",
+  "name": "dsh-prompt-refine",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
-  "description": "Prompt Strengthen: rewrite the composer draft into a clearer, structured prompt with one click, and undo it just as fast.",
+  "description": "Prompt Refine: rewrite the composer draft into a clearer, structured prompt with one click, and undo it just as fast.",
   "license": "MIT",
   "author": "Aurora-5735",
   "keywords": [
@@ -14,13 +14,13 @@
     "prompt-engineering",
     "composer"
   ],
-  "homepage": "https://github.com/Aurora-5735/dsh-prompt-strengthen#readme",
+  "homepage": "https://github.com/Aurora-5735/dsh-prompt-refine#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Aurora-5735/dsh-prompt-strengthen.git"
+    "url": "git+https://github.com/Aurora-5735/dsh-prompt-refine.git"
   },
   "bugs": {
-    "url": "https://github.com/Aurora-5735/dsh-prompt-strengthen/issues"
+    "url": "https://github.com/Aurora-5735/dsh-prompt-refine/issues"
   },
   "main": "./index.js",
   "exports": {
