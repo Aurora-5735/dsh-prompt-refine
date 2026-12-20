@@ -18,7 +18,9 @@
  *     the original draft back (text comparison, not the revision counter);
  *  4. editing the draft drops the ↺ without any request;
  *  5. a failure only recolours the button, bound to the revision it describes,
- *     and pressing the red button retries;
+ *     and pressing the red button retries; a plain-text 401/403 from the
+ *     host's own admission shows `error.unauthorized`, while any other
+ *     non-JSON status (503 included) still shows `error.network`;
  *  6. a length rejection is remembered and refuses locally from then on;
  *  7. the button carries no visible text — one hidden `role=status` live
  *     region is the whole text content, and it speaks the same sentence as the
@@ -370,14 +372,39 @@ const failurePayload = (code, extra = {}) => ({ ok: false, code, message: `${cod
 
 const fetchCalls = []
 let respond = rewritePayload
+let responseStatus = 200
+let nonJsonBody = false
+
+/**
+ * Aim the fetch stand-in at a plain-text response with an explicit status:
+ * exactly what DSH 0.3's WebServer sends when it refuses a request before the
+ * route handler ever runs. `json()` then rejects, as `Response.json()` does on
+ * a non-JSON body.
+ */
+function respondPlainText(status) {
+  responseStatus = status
+  nonJsonBody = true
+  respond = () => `HTTP ${status} from the WebServer`
+}
+
+/** Back to a JSON response with status 200 for the regular `respond` payloads. */
+function respondJson() {
+  responseStatus = 200
+  nonJsonBody = false
+}
 
 globalThis.fetch = async (url, init) => {
   fetchCalls.push({ url, init })
+  const status = responseStatus
+  const nonJson = nonJsonBody
   const payload = respond()
   return {
-    ok: true,
-    status: 200,
-    async json() { return payload },
+    ok: status >= 200 && status < 300,
+    status,
+    async json() {
+      if (nonJson) throw new SyntaxError('Unexpected token in JSON')
+      return payload
+    },
   }
 }
 
@@ -616,6 +643,64 @@ const legacyError = remember(renderButton({
 check('a byte rejection without maxBytes falls back to a complete sentence',
   legacyError !== undefined
   && !String(legacyError?.props?.['aria-label']).includes('{'), legacyError?.props?.['aria-label'])
+
+/* ============= 6c. host admission refused: non-JSON 401/403 → unauthorized */
+
+// On DSH 0.3 the WebServer's own admission answers plain text before the route
+// runs. A 401/403 there means the sign-in check failed, not that the plugin
+// service is unreachable: the button must say so (error.unauthorized) and stay
+// clickable. The Host never saw these requests, so no draft may be written.
+for (const status of [401, 403]) {
+  respondJson()
+  respondPlainText(status)
+  const deniedId = `session-admission-${String(status)}`
+  const denied = actionsFor(deniedId)
+  const deniedReady = renderButton({ sessionId: deniedId, inputActions: denied.inputActions })
+  remember(deniedReady, 'ready')
+  deniedReady.props.onClick()
+  await settle()
+
+  const deniedError = remember(renderButton({ sessionId: deniedId, inputActions: denied.inputActions }), 'error')
+  check(`a plain-text ${status} admission refusal shows the unauthorized copy`,
+    deniedError?.props?.['aria-label'] === zhDict['error.unauthorized'], deniedError?.props?.['aria-label'])
+  check(`a plain-text ${status} admission refusal is not reported as a network failure`,
+    deniedError?.props?.['aria-label'] !== zhDict['error.network'], deniedError?.props?.['aria-label'])
+  check(`a plain-text ${status} admission refusal stays clickable so it can retry`,
+    deniedError?.props?.disabled === false)
+  check(`a plain-text ${status} admission refusal writes no draft`,
+    denied.calls.setDraft.length === 0, JSON.stringify(denied.calls.setDraft))
+  check(`a plain-text ${status} admission refusal persists no draft`,
+    denied.calls.persist === 0, String(denied.calls.persist))
+  const deniedStatus = childrenOf(deniedError)[1]
+  check(`a plain-text ${status} admission refusal announces the same sentence to the screen reader`,
+    textLeaves(deniedStatus)[0] === zhDict['error.unauthorized'], JSON.stringify(textLeaves(deniedStatus)))
+  check(`a plain-text ${status} admission refusal paints the error state`,
+    deniedError?.props?.style?.color === 'var(--dsw-alias-state-error-primary)'
+    && deniedError?.props?.style?.boxShadow === 'inset 0 0 0 1.5px var(--dsw-alias-state-error-primary)',
+    JSON.stringify({ color: deniedError?.props?.style?.color, boxShadow: deniedError?.props?.style?.boxShadow }))
+}
+
+// Everything else that is not JSON — a 503 from a WebServer that is not ready,
+// a proxy error page, a restart — must keep the network copy. The status is
+// what decides: 503 here is plain text, exactly like the admission refusals.
+{
+  respondJson()
+  respondPlainText(503)
+  const downId = 'session-admission-503'
+  const down = actionsFor(downId)
+  const downReady = renderButton({ sessionId: downId, inputActions: down.inputActions })
+  remember(downReady, 'ready')
+  downReady.props.onClick()
+  await settle()
+
+  const downError = remember(renderButton({ sessionId: downId, inputActions: down.inputActions }), 'error')
+  check('a plain-text 503 still shows the network copy',
+    downError?.props?.['aria-label'] === zhDict['error.network'], downError?.props?.['aria-label'])
+  check('a plain-text 503 is not mistaken for a sign-in failure',
+    downError?.props?.['aria-label'] !== zhDict['error.unauthorized'], downError?.props?.['aria-label'])
+  check('a plain-text 503 writes no draft', down.calls.setDraft.length === 0, JSON.stringify(down.calls.setDraft))
+}
+respondJson()
 
 /* ================================= 7. one label for tooltip and screen reader */
 
