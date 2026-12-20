@@ -24,7 +24,7 @@
 
 | 项 | 要求 |
 | --- | --- |
-| DeepSeek Harness | `>=0.2.0-rc.1 <0.3.0-0`（见 `package.json` 的 `engines.dsh`） |
+| DeepSeek Harness | `^0.3.0-rc.2`（见 `package.json` 的 `engines.dsh`） |
 | 运行形态 | Web 窗口或桌面壳均可（路由以 `document.baseURI` 为基准解析） |
 | 模型 | 当前 Session 已选模型，或按设置固定一个 provider + model |
 
@@ -96,6 +96,7 @@
 | ↳ 当前 Session 还没选模型 | `title` 与读屏为 `当前会话还没有选择模型，无法增强`；选好模型后点红按钮重试 |
 | ↳ 模型服务不可用 / 超时 | `title` 给出对应原因（`模型服务不可用` / `模型响应超时，请重试`），草稿不动 |
 | ↳ 插件路由不可达（Host 半未装载） | `title` 为 `无法连接插件服务，请稍后重试` |
+| ↳ 宿主准入拒绝（登录凭据缺失或失效等） | 宿主在路由之前直接回纯文本 401/403；按钮 `title` 为 `登录校验未通过，请刷新页面后重试`（`error.unauthorized`），草稿不动 |
 | 等待期间你又改了草稿 | 结果被丢弃，草稿保持你改后的内容；**不报错、不转红**（红态只对出错那一刻的草稿有效，不能跟着人走） |
 
 ### 键盘与读屏
@@ -142,7 +143,7 @@ prompt-refine/
 
 **Host 半**只依赖 `webServer`：
 
-1. 先问 `connection.requestRejection(req)`（与官方 `open-in-app` 同一道 Host/Origin 栅栏 + 浏览器认证）；服务缺失时一律 503，fail-closed。
+1. 路由以 `auth: 'required'` 注册到 `webServer`：Host/Origin 栅栏与浏览器凭据准入都由 `webServer` 在路由之前完成，并把通过准入的 owner `peer` 作为第三个参数传给 handler；handler 只再校验 principal（`peer?.principal?.kind === 'owner'`），否则回 JSON 403 `{ ok: false, code: 'FORBIDDEN', message: 'owner access required' }`。插件自己不再调用已移除的 `connection.requestRejection`。
 2. 校验 `content-type: application/json`，限长读入请求体。
 3. 校验草稿非空、不超过 `maxInputChars`（超限时把 `limit` 一起回给浏览器，按钮据此学会上限）。
 4. 解析路由：`provider`+`model` 都在就用配置，否则取 `agent.model.current()`，再兜底 `agentDefaultModel.currentSelection()`。
@@ -160,7 +161,9 @@ POST /prompt-refine/refine
   4xx/5xx: { ok: false, code, message, ... }
 ```
 
-失败码：`NO_MODEL_SELECTED`(409)、`EMPTY_DRAFT`(400)、`INPUT_TOO_LONG`(413)、`PAYLOAD_TOO_LARGE`(413)、`INVALID_JSON`(400)、`UNSUPPORTED_MEDIA_TYPE`(415)、`PROMPT_REFINE_TIMEOUT`(504)、`LLM_UNAVAILABLE`(503)、`MODEL_ERROR`(502)、`CONNECTION_UNAVAILABLE`(503)。
+失败码：`NO_MODEL_SELECTED`(409)、`EMPTY_DRAFT`(400)、`INPUT_TOO_LONG`(413)、`PAYLOAD_TOO_LARGE`(413)、`INVALID_JSON`(400)、`UNSUPPORTED_MEDIA_TYPE`(415)、`PROMPT_REFINE_TIMEOUT`(504)、`LLM_UNAVAILABLE`(503)、`MODEL_ERROR`(502)，以及路由内 owner 校验失败时的 `FORBIDDEN`(403)。
+
+宿主自己的准入发生在路由之前：未通过时由 `webServer` 直接回**纯文本** 401 / 403 / 503（例如登录凭据缺失或失效、来源或身份不被允许、WebServer 尚未就绪），不会进入插件的 handler，也不是上面的 JSON 结构。客户端因此按「响应体解析失败 + 状态码」区分：401 / 403 映射为 `error.unauthorized`（`登录校验未通过，请刷新页面后重试`），503 与其他非 JSON 响应仍映射为 `error.network`（`无法连接插件服务，请稍后重试`）。handler 内的 `FORBIDDEN` 是 JSON，按未识别失败码落到通用的 `error.unknown`。
 
 两种「太长」不是一回事，别混：
 
@@ -215,7 +218,8 @@ POST /prompt-refine/refine
 | 现象 | 可能原因 / 处理 |
 | --- | --- |
 | 按钮不出现 | Host 或 Client 半未装载：确认插件已启用，然后刷新页面或新开会话 |
-| 按钮变红，tooltip 是"无法连接插件服务" | Host 半没起来（插件被停用、装载失败）或路由被代理拦截；看 DSH 日志里 `prompt-refine` 的装载记录 |
+| 按钮变红，tooltip 是"无法连接插件服务" | Host 半没起来（插件被停用、装载失败）、WebServer 尚未就绪（纯文本 503）或路由被代理拦截；看 DSH 日志里 `prompt-refine` 的装载记录 |
+| 按钮变红，tooltip 是"登录校验未通过" | 宿主在路由前拒绝了请求（纯文本 401/403：登录凭据缺失或失效、当前身份不是 owner 等）；刷新页面重新完成登录校验，仍不行时确认当前连接由 owner 登录 |
 | 按钮变红，tooltip 是"模型响应超时" | 模型服务慢或不可达；先确认该 Session 里能正常对话，再按需调大 `timeoutMs` |
 | 按钮变红，tooltip 是"当前会话还没有选择模型" | 在该会话里先选一个模型，或在插件设置里固定 `provider` + `model` |
 | 增强成功但按钮变红而不是 ↺ | 编辑器拒绝了写入（草稿被锁定或组件已卸载）：快照会被丢弃，红态里写明原因。这样就不会留下一个指向你从未收到的文本的撤回入口 |
@@ -236,13 +240,13 @@ node --check index.js
    cp client.js /tmp/client.mjs && node --check /tmp/client.mjs
 ```
 
-`test/smoke-client.mjs` 是一个零依赖的离线冒烟测试：它用只答 `react` 的 `require` 垫片加载 `client.js`，配假插槽表、假 locale、假 React，验证「注册 id 正确 → **只装了一个插槽**（`conversation.input.left`，且没有 `conversation.input.dock`）→ 六态逐个渲染不抛错 → 一次完整的增强 → ↺ → 撤回 → 回到 ✨」，并用假的 `fetch` 断言请求体与路由、用 `data-prompt-refine-state` 钩子断言当前状态。它另外对内联字典和 `locale/*.json` 做键集与逐值比对（20 个键），并断言那条注入的 `@keyframes` style「装的时候有、卸载时移除」。需要 DOM 的地方只有这一处，用一个六行式的 `document` 记录器顶替，所以仍然不需要浏览器、不需要 DSH 在跑：
+`test/smoke-client.mjs` 是一个零依赖的离线冒烟测试：它用只答 `react` 的 `require` 垫片加载 `client.js`，配假插槽表、假 locale、假 React，验证「注册 id 正确 → **只装了一个插槽**（`conversation.input.left`，且没有 `conversation.input.dock`）→ 六态逐个渲染不抛错 → 一次完整的增强 → ↺ → 撤回 → 回到 ✨」，并用假的 `fetch` 断言请求体与路由、用 `data-prompt-refine-state` 钩子断言当前状态。它还用非 JSON 的 401/403 响应驱动按钮，断言错误态显示 `error.unauthorized` 文案、草稿不被改动，而其它非 JSON 状态码仍落到 `error.network`。它另外对内联字典和 `locale/*.json` 做键集与逐值比对（22 个键），并断言那条注入的 `@keyframes` style「装的时候有、卸载时移除」。需要 DOM 的地方只有这一处，用一个六行式的 `document` 记录器顶替，所以仍然不需要浏览器、不需要 DSH 在跑：
 
 ```bash
 node test/smoke-client.mjs
 # 或
 npm test
-# 期望输出：smoke: 1 slot, 20 locale keys, morph+undo OK
+# 期望输出：smoke: 1 slot, 22 locale keys, morph+undo OK
 ```
 
 它覆盖的是纯逻辑与渲染路径，不覆盖真实 DOM 布局与视觉——按钮尺寸、间距、焦点环、撤回态的描边与淡底这类问题仍需在界面上目视确认。
