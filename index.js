@@ -7,10 +7,12 @@
  * text plus the length ratio. Nothing is written to the Session log — the draft
  * never leaves the composer, so no command card and no JSONL record appear.
  *
- * The route rides the composition's own `webServer` and asks the `connection`
- * service for its rejection first, exactly like the shipped `open-in-app`
- * feature: that keeps the Host/Origin fence and the browser authentication in
- * front of every call.
+ * The route rides the composition's own `webServer` and is registered with
+ * `auth: 'required'`. On DSH 0.3 the WebServer admits the request itself — the
+ * Host/Origin fence and credential verification happen before the handler runs
+ * — and passes the admitted `peer` as the third handler argument. The handler
+ * additionally insists that principal is the owner; it never inspects cookies
+ * or the old `connection.requestRejection` API (removed in 0.3).
  *
  * @module dsh-prompt-refine
  */
@@ -21,7 +23,7 @@ import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 /** Plugin name shown in diagnostics. */
 export const name = 'prompt-refine'
 
-/** The route is the only seam this half needs; `connection` is probed structurally. */
+/** The route is the only seam this half needs; `webServer` owns route admission. */
 export const inject = ['webServer']
 
 /** Route the browser half POSTs to. Relative on the page, exact on the Host. */
@@ -200,26 +202,6 @@ async function readJsonBody(req, res) {
 }
 
 /**
- * Ask the composition's connection service whether this request may proceed.
- * @returns true when the request was answered with a rejection.
- */
-function rejectIfUnauthorized(ctx, req, res) {
-  // `ctx.get` is the sanctioned probe: it resolves the service or answers
-  // undefined, where the context proxy would throw for an uninjected name.
-  const connection = ctx.get('connection')
-  if (connection === undefined || typeof connection.requestRejection !== 'function') {
-    // Fail closed: without the fence we cannot tell a local page from a cross-site caller.
-    sendJson(res, 503, { ok: false, code: 'CONNECTION_UNAVAILABLE', message: 'the connection service is not composed' })
-    return true
-  }
-  const rejection = connection.requestRejection(req)
-  if (rejection === undefined) return false
-  res.statusCode = rejection
-  res.end()
-  return true
-}
-
-/**
  * Resolve the model this request should use.
  * @returns the selection, or undefined when nothing is configured anywhere.
  */
@@ -326,13 +308,19 @@ async function rewrite(ctx, config, route, draft, sessionId) {
  * @param config - the live plugin configuration.
  * @param req - the incoming request.
  * @param res - the response to answer on.
+ * @param peer - the admitted peer handed over by `webServer`; only its owner principal is served.
  */
-async function handleRefine(ctx, config, req, res) {
+async function handleRefine(ctx, config, req, res, peer) {
+  // `webServer` with `auth: 'required'` has already passed the Host/Origin
+  // fence and credential check; the route itself only serves the owner.
+  if (peer?.principal?.kind !== 'owner') {
+    sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'owner access required' })
+    return
+  }
   if (req.method !== 'POST') {
     sendMethodNotAllowed(res, 'POST')
     return
   }
-  if (rejectIfUnauthorized(ctx, req, res)) return
 
   const body = await readJsonBody(req, res)
   if (body === undefined) return
@@ -406,6 +394,7 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: REFINE_PATH,
-    handler: (req, res) => handleRefine(ctx, config, req, res),
+    auth: 'required',
+    handler: (req, res, peer) => handleRefine(ctx, config, req, res, peer),
   }), `prompt-refine: POST ${REFINE_PATH}`)
 }
