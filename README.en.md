@@ -24,7 +24,7 @@ The hard part of writing a prompt is rarely deciding *what* you want — it is s
 
 | Item | Requirement |
 | --- | --- |
-| DeepSeek Harness | `>=0.2.0-rc.1 <0.3.0-0` (see `engines.dsh` in `package.json`) |
+| DeepSeek Harness | `^0.3.0-rc.2` (see `engines.dsh` in `package.json`) |
 | Runtime | The web window or the desktop shell — either works (the route resolves against `document.baseURI`) |
 | Model | The model already selected in the Session, or a provider + model pinned in the settings |
 
@@ -96,6 +96,7 @@ The three visual changes of the undo state happen together (wash, ring, glyph co
 | ↳ no model selected in the current Session | `title` and the screen reader read `This Session has no model selected yet`; pick a model and press the red button to retry |
 | ↳ model service unavailable / timed out | `title` carries the reason (`The model service is unavailable` / `The model took too long; try again`) and the draft is left untouched |
 | ↳ plugin route unreachable (Host half not loaded) | `title` reads `Cannot reach the plugin service; try again in a moment` |
+| ↳ host admission refused (sign-in credential missing or expired, etc.) | The host answers plain-text 401/403 before the route runs; the button's `title` reads `Sign-in check failed; refresh the page and try again` (`error.unauthorized`) and the draft is left untouched |
 | You changed the draft while waiting | the result is discarded and the draft keeps your later text; **no error, no red state** (red is valid only for the draft at the moment it failed — it must not follow the user around) |
 
 ### Keyboard and screen reader
@@ -142,7 +143,7 @@ Each Session keeps four tables in memory: `records` (this round's refine snapsho
 
 **The host half** depends on `webServer` only:
 
-1. It first asks `connection.requestRejection(req)` (the same Host/Origin fence plus browser authentication the official `open-in-app` uses); when that service is missing it answers 503 across the board — fail-closed.
+1. The route is registered with `webServer` using `auth: 'required'`: `webServer` performs both the Host/Origin fence and browser credential admission before the route runs, and passes the admitted owner `peer` as the third handler argument; the handler only checks the principal (`peer?.principal?.kind === 'owner'`) and otherwise answers JSON 403 `{ ok: false, code: 'FORBIDDEN', message: 'owner access required' }`. The plugin no longer calls the removed `connection.requestRejection` itself.
 2. It checks `content-type: application/json` and reads the request body with a length bound.
 3. It checks that the draft is non-empty and within `maxInputChars` (when too long it also returns `limit`, which is how the button learns the ceiling).
 4. It resolves the route: when `provider` + `model` are both set the configuration wins; otherwise `agent.model.current()`, then `agentDefaultModel.currentSelection()` as a fallback.
@@ -160,7 +161,9 @@ POST /prompt-refine/refine
   4xx/5xx: { ok: false, code, message, ... }
 ```
 
-Failure codes: `NO_MODEL_SELECTED` (409), `EMPTY_DRAFT` (400), `INPUT_TOO_LONG` (413), `PAYLOAD_TOO_LARGE` (413), `INVALID_JSON` (400), `UNSUPPORTED_MEDIA_TYPE` (415), `PROMPT_REFINE_TIMEOUT` (504), `LLM_UNAVAILABLE` (503), `MODEL_ERROR` (502), `CONNECTION_UNAVAILABLE` (503).
+Failure codes: `NO_MODEL_SELECTED` (409), `EMPTY_DRAFT` (400), `INPUT_TOO_LONG` (413), `PAYLOAD_TOO_LARGE` (413), `INVALID_JSON` (400), `UNSUPPORTED_MEDIA_TYPE` (415), `PROMPT_REFINE_TIMEOUT` (504), `LLM_UNAVAILABLE` (503), `MODEL_ERROR` (502), plus `FORBIDDEN` (403) when the in-route owner check fails.
+
+The host's own admission happens before the route: when it refuses, `webServer` answers **plain text** 401 / 403 / 503 directly (for example missing or expired sign-in credentials, a disallowed source or identity, or a WebServer that is not ready yet). The request never reaches the plugin's handler, and the body is not the JSON shape above. The client therefore tells them apart by "body failed to parse + status code": 401 / 403 map to `error.unauthorized` (`Sign-in check failed; refresh the page and try again`), while 503 and every other non-JSON response still map to `error.network` (`Cannot reach the plugin service; try again in a moment`). A `FORBIDDEN` from inside the handler is JSON and falls through to the generic `error.unknown`.
 
 The two kinds of "too long" are not the same thing — do not mix them up:
 
@@ -215,7 +218,8 @@ To replace it with your own style (an in-house prompt standard, English output, 
 | Symptom | Likely cause / fix |
 | --- | --- |
 | The button does not appear | The Host or client half is not loaded: confirm the plugin is enabled, then reload the page or open a new Session |
-| The button is red and the tooltip says "Cannot reach the plugin service" | The Host half is down (plugin disabled, load failure) or the route is blocked by a proxy; check the `prompt-refine` load records in the DSH log |
+| The button is red and the tooltip says "Cannot reach the plugin service" | The Host half is down (plugin disabled, load failure), the WebServer is not ready yet (plain-text 503), or the route is blocked by a proxy; check the `prompt-refine` load records in the DSH log |
+| The button is red and the tooltip says "Sign-in check failed" | The host refused the request before the route ran (plain-text 401/403: sign-in credentials missing or expired, the current identity is not the owner, and so on); refresh the page to sign in again, and if that does not help confirm the connection is signed in as the owner |
 | The button is red and the tooltip says "The model took too long" | The model service is slow or unreachable; first confirm the Session can chat normally, then raise `timeoutMs` as needed |
 | The button is red and the tooltip says "This Session has no model selected yet" | Select a model in that Session first, or pin `provider` + `model` in the plugin settings |
 | The refine succeeded but the button is red instead of ↺ | The editor refused the write (draft locked or component unmounted): the snapshot is dropped and the red state spells out why. That way no undo entry is left pointing at text you never received |
@@ -236,13 +240,13 @@ node --check index.js
    cp client.js /tmp/client.mjs && node --check /tmp/client.mjs
 ```
 
-`test/smoke-client.mjs` is a zero-dependency offline smoke test: it loads `client.js` through a `require` shim that answers only `react`, together with a fake slot table, a fake locale and a fake React, and verifies "the registration id is right → **exactly one slot is installed** (`conversation.input.left`, and no `conversation.input.dock`) → the six states each render without throwing → one complete refine → ↺ → undo → back to ✨", asserting the request body and the route with a fake `fetch` and the current state through the `data-prompt-refine-state` hook. It also compares the key set and every value of the inline dictionary against `locale/*.json` (20 keys), and asserts that the injected `@keyframes` style "exists while loaded and is removed on unload". The only place it needs a DOM is that one, covered by a six-line `document` recorder, so it still needs no browser and no running DSH:
+`test/smoke-client.mjs` is a zero-dependency offline smoke test: it loads `client.js` through a `require` shim that answers only `react`, together with a fake slot table, a fake locale and a fake React, and verifies "the registration id is right → **exactly one slot is installed** (`conversation.input.left`, and no `conversation.input.dock`) → the six states each render without throwing → one complete refine → ↺ → undo → back to ✨", asserting the request body and the route with a fake `fetch` and the current state through the `data-prompt-refine-state` hook. It also drives the button with non-JSON 401/403 responses and asserts that the error state shows the `error.unauthorized` copy without touching the draft, while other non-JSON statuses still land on `error.network`. It additionally compares the key set and every value of the inline dictionary against `locale/*.json` (22 keys), and asserts that the injected `@keyframes` style "exists while loaded and is removed on unload". The only place it needs a DOM is that one, covered by a six-line `document` recorder, so it still needs no browser and no running DSH:
 
 ```bash
 node test/smoke-client.mjs
 # or
 npm test
-# expected output: smoke: 1 slot, 20 locale keys, morph+undo OK
+# expected output: smoke: 1 slot, 22 locale keys, morph+undo OK
 ```
 
 It covers pure logic and render paths, not real DOM layout or visuals — button size, spacing, focus ring, and the undo state's ring and wash still need an eye on the real UI.
