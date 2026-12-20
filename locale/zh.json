@@ -24,6 +24,7 @@
     "payloadTooLarge": "草稿太大了，单次请求上限 {maxBytes} 字节（约 6.4 万），请精简后重试",
     "stale": "草稿已变化，已放弃本次结果，可重新点击增强",
     "network": "无法连接插件服务，请稍后重试",
+    "unauthorized": "登录校验未通过，请刷新页面后重试",
     "unknown": "增强失败：{message}"
   }
 }

@@ -24,6 +24,7 @@
     "payloadTooLarge": "The draft is too large; one request may carry {maxBytes} bytes. Shorten it and try again",
     "stale": "The draft changed; the result was discarded — press refine again",
     "network": "Cannot reach the plugin service; try again in a moment",
+    "unauthorized": "Sign-in check failed; refresh the page and try again",
     "unknown": "Refining failed: {message}"
   }
 }
