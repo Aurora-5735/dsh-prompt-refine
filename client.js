@@ -73,6 +73,7 @@ window.__ModuleLoader__.load({
       'error.payloadTooLarge': '草稿太大了，单次请求上限 {maxBytes} 字节（约 6.4 万），请精简后重试',
       'error.stale': '草稿已变化，已放弃本次结果，可重新点击增强',
       'error.network': '无法连接插件服务，请稍后重试',
+      'error.unauthorized': '登录校验未通过，请刷新页面后重试',
       'error.unknown': '增强失败：{message}',
     }
 
@@ -97,6 +98,7 @@ window.__ModuleLoader__.load({
       'error.payloadTooLarge': 'The draft is too large; one request may carry {maxBytes} bytes. Shorten it and try again',
       'error.stale': 'The draft changed; the result was discarded — press refine again',
       'error.network': 'Cannot reach the plugin service; try again in a moment',
+      'error.unauthorized': 'Sign-in check failed; refresh the page and try again',
       'error.unknown': 'Refining failed: {message}',
     }
 
@@ -290,14 +292,15 @@ window.__ModuleLoader__.load({
      * Map a Host error code onto a locale key.
      *
      * The Host's transport-level codes (a body it refused to parse, a route it
-     * never reached) all surface as `error.network` or `error.unknown`; the
-     * draft-shaped codes get their own copy.
+     * never reached) all surface as `error.network` or `error.unknown`; a
+     * refusal from the WebServer's own admission (a plain-text 401/403 before
+     * the route runs) arrives as `UNAUTHORIZED`, and the draft-shaped codes get
+     * their own copy.
      */
     function errorKey(code) {
       switch (code) {
         case 'NO_MODEL_SELECTED': return 'error.noModel'
         case 'LLM_UNAVAILABLE': return 'error.noLlm'
-        case 'CONNECTION_UNAVAILABLE': return 'error.noLlm'
         case 'PROMPT_REFINE_TIMEOUT': return 'error.timeout'
         case 'EMPTY_DRAFT': return 'error.empty'
         case 'INPUT_TOO_LONG': return 'error.tooLong'
@@ -305,6 +308,7 @@ window.__ModuleLoader__.load({
         // has to say so. Sharing the character copy would print a byte count as
         // if it were a character count.
         case 'PAYLOAD_TOO_LARGE': return 'error.payloadTooLarge'
+        case 'UNAUTHORIZED': return 'error.unauthorized'
         case 'NETWORK': return 'error.network'
         default: return 'error.unknown'
       }
@@ -345,12 +349,20 @@ window.__ModuleLoader__.load({
         try {
           payload = await response.json()
         } catch {
-          // The Host always answers JSON; anything else means the request never
-          // reached the route (proxy error page, restart in progress, …).
-          return failure('NETWORK', `HTTP ${String(status)}`)
+          // The route always answers JSON. A non-JSON body was produced before
+          // the handler ran: on DSH 0.3 the WebServer's own admission refusal
+          // is plain text (401/403, or 503 when it is not ready), so a 401/403
+          // here is a sign-in failure rather than an unreachable service.
+          // Anything else (proxy error page, restart in progress, …) stays a
+          // network error.
+          return status === 401 || status === 403
+            ? failure('UNAUTHORIZED', `HTTP ${String(status)}`)
+            : failure('NETWORK', `HTTP ${String(status)}`)
         }
         if (payload === null || typeof payload !== 'object') {
-          return failure('NETWORK', `HTTP ${String(status)}`)
+          return status === 401 || status === 403
+            ? failure('UNAUTHORIZED', `HTTP ${String(status)}`)
+            : failure('NETWORK', `HTTP ${String(status)}`)
         }
         return payload
       } catch (cause) {
